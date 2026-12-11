@@ -1,6 +1,8 @@
 package com.airsim.bridge;
 
+import android.content.Context;
 import android.media.AudioAttributes;
+import android.os.Looper;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -191,7 +193,7 @@ public final class PhoneAudioBridge {
             phase="create_capture";
             int buffer=AudioRecord.getMinBufferSize(SAMPLE_RATE,CHANNEL_IN,ENCODING);
             if(buffer<=0) throw new IllegalStateException("invalid capture buffer");
-            AudioRecord recorder=new AudioRecord(captureSource(),SAMPLE_RATE,CHANNEL_IN,ENCODING,Math.max(buffer,BridgeProtocol.FRAME_BYTES*10));
+            AudioRecord recorder=createCaptureRecord(Math.max(buffer,BridgeProtocol.FRAME_BYTES*10));
             Object lifecycle=new Object();
             AtomicBoolean running=new AtomicBoolean(true);
             Runnable stop=() -> {
@@ -252,8 +254,7 @@ public final class PhoneAudioBridge {
             }
 
             phase[0] = "create_capture";
-            AudioRecord recorder = new AudioRecord(
-                captureSource(), SAMPLE_RATE, CHANNEL_IN, ENCODING,
+            AudioRecord recorder = createCaptureRecord(
                 Math.max(recordBufferSize, BridgeProtocol.FRAME_BYTES * 10));
             try (AudioEndpointLease capture = new AudioEndpointLease(() -> {
                     if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) recorder.stop();
@@ -288,7 +289,7 @@ public final class PhoneAudioBridge {
                 trackBufferSize = AudioTrack.getMinBufferSize(playbackRate, playbackChannels, ENCODING);
                 if (trackBufferSize <= 0) throw new IllegalStateException("invalid playback format buffer");
                 phase[0] = "create_playback";
-                AudioTrack track = new AudioTrack.Builder()
+                AudioTrack.Builder trackBuilder = new AudioTrack.Builder()
                     .setAudioAttributes(attributeBuilder.build())
                     .setAudioFormat(new AudioFormat.Builder()
                         .setEncoding(ENCODING)
@@ -296,8 +297,9 @@ public final class PhoneAudioBridge {
                         .setChannelMask(playbackChannels)
                         .build())
                     .setBufferSizeInBytes(Math.max(trackBufferSize, BridgeProtocol.FRAME_BYTES * (convertUplink ? 48 : 10)))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build();
+                    .setTransferMode(AudioTrack.MODE_STREAM);
+                trySetBuilderContext(trackBuilder);
+                AudioTrack track = trackBuilder.build();
                 try (AudioEndpointLease playback = new AudioEndpointLease(() -> {
                         if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) track.stop();
                     }, track::release)) {
@@ -685,5 +687,60 @@ public final class PhoneAudioBridge {
     private static String safeMessage(Throwable error) {
         String message = error.getMessage();
         return message == null ? "" : message.replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static volatile Context cachedShellContext;
+
+    private static AudioRecord createCaptureRecord(int bufferSize) {
+        AudioRecord.Builder builder = new AudioRecord.Builder()
+            .setAudioSource(captureSource())
+            .setAudioFormat(new AudioFormat.Builder()
+                .setEncoding(ENCODING)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(CHANNEL_IN)
+                .build())
+            .setBufferSizeInBytes(bufferSize);
+        trySetBuilderContext(builder);
+        return builder.build();
+    }
+
+    private static void trySetBuilderContext(Object builder) {
+        if (Build.VERSION.SDK_INT < 31) return;
+        Context ctx = resolveShellContext();
+        if (ctx == null) return;
+        try {
+            builder.getClass().getMethod("setContext", Context.class).invoke(builder, ctx);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized Context resolveShellContext() {
+        if (cachedShellContext != null) return cachedShellContext;
+        try {
+            Class<?> atClass = Class.forName("android.app.ActivityThread");
+            Object at = atClass.getMethod("currentActivityThread").invoke(null);
+            if (at == null) {
+                if (Looper.getMainLooper() == null) {
+                    Looper.prepareMainLooper();
+                }
+                at = atClass.getMethod("systemMain").invoke(null);
+            }
+            Context sysCtx = (Context) atClass.getMethod("getSystemContext").invoke(at);
+            if (sysCtx != null) {
+                try {
+                    Context shellCtx = sysCtx.createPackageContext(
+                        "com.android.shell", Context.CONTEXT_IGNORE_SECURITY);
+                    if (shellCtx != null) {
+                        cachedShellContext = shellCtx;
+                        return cachedShellContext;
+                    }
+                } catch (Throwable ignored) {
+                }
+                cachedShellContext = sysCtx;
+                return cachedShellContext;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 }
