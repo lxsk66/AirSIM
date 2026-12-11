@@ -1,6 +1,8 @@
 package com.airsim.bridge;
 
+import android.content.AttributionSource;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.media.AudioAttributes;
 import android.os.Looper;
 import android.media.AudioDeviceInfo;
@@ -750,16 +752,34 @@ public final class PhoneAudioBridge {
             }
             Context sysCtx = (Context) atClass.getMethod("getSystemContext").invoke(at);
             if (sysCtx != null) {
+                Context baseCtx = sysCtx;
                 try {
                     Context shellCtx = sysCtx.createPackageContext(
                         "com.android.shell", Context.CONTEXT_IGNORE_SECURITY);
                     if (shellCtx != null) {
-                        cachedShellContext = shellCtx;
-                        return cachedShellContext;
+                        baseCtx = shellCtx;
                     }
                 } catch (Throwable ignored) {
                 }
-                cachedShellContext = sysCtx;
+                final AttributionSource shellAttr = new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell")
+                    .build();
+                cachedShellContext = new ContextWrapper(baseCtx) {
+                    @Override
+                    public String getPackageName() {
+                        return "com.android.shell";
+                    }
+
+                    @Override
+                    public String getOpPackageName() {
+                        return "com.android.shell";
+                    }
+
+                    @Override
+                    public AttributionSource getAttributionSource() {
+                        return shellAttr;
+                    }
+                };
                 return cachedShellContext;
             }
         } catch (Throwable ignored) {
