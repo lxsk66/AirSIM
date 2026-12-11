@@ -284,10 +284,11 @@ public final class PhoneAudioBridge {
                         "neither Samsung VOICE_TX nor Android Telephony Tx is available");
                 }
                 phase[0] = "select_playback_format";
-                int playbackRate = telephonyTx != null && (redmi9 || "conversion".equals(AudioCapabilityProbe.format(
-                        telephonyTx.getSampleRates(), telephonyTx.getChannelCounts(), telephonyTx.getEncodings())))
-                        ? Redmi9PCMProfile.playbackRate(
-                        telephonyTx.getSampleRates(), telephonyTx.getChannelCounts(), telephonyTx.getEncodings()) : SAMPLE_RATE;
+                int playbackRate = SAMPLE_RATE;
+                if (redmi9 && telephonyTx != null) {
+                    playbackRate = Redmi9PCMProfile.playbackRate(
+                            telephonyTx.getSampleRates(), telephonyTx.getChannelCounts(), telephonyTx.getEncodings());
+                }
                 boolean convertUplink = playbackRate == 48000;
                 int playbackChannels = convertUplink ? AudioFormat.CHANNEL_OUT_STEREO : CHANNEL_OUT;
                 trackBufferSize = AudioTrack.getMinBufferSize(playbackRate, playbackChannels, ENCODING);
