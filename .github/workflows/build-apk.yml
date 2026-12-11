@@ -29,6 +29,25 @@ jobs:
           ANDROID_SDK: ${{ env.ANDROID_HOME }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
+          mkdir -p /tmp/compat-bin
+          cat << 'EOF' > /tmp/compat-bin/mktemp
+          #!/usr/bin/env bash
+          args=()
+          prev=""
+          for arg in "$@"; do
+            if [[ "$prev" == "-p" || "$prev" == "--tmpdir" ]]; then
+              args+=("$arg")
+            elif [[ "$arg" != -* && "$arg" != *XXX* ]]; then
+              args+=("${arg}.XXXXXX")
+            else
+              args+=("$arg")
+            fi
+            prev="$arg"
+          done
+          exec /usr/bin/mktemp "${args[@]}"
+          EOF
+          chmod +x /tmp/compat-bin/mktemp
+          export PATH="/tmp/compat-bin:$PATH"
           chmod +x android/phone-audio-bridge/build.sh android-standalone/build.sh
           ./android/phone-audio-bridge/build.sh
           ./android-standalone/build.sh
