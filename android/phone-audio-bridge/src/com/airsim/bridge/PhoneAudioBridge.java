@@ -282,7 +282,9 @@ public final class PhoneAudioBridge {
                         "neither Samsung VOICE_TX nor Android Telephony Tx is available");
                 }
                 phase[0] = "select_playback_format";
-                int playbackRate = redmi9 && telephonyTx != null ? Redmi9PCMProfile.playbackRate(
+                int playbackRate = telephonyTx != null && (redmi9 || "conversion".equals(AudioCapabilityProbe.format(
+                        telephonyTx.getSampleRates(), telephonyTx.getChannelCounts(), telephonyTx.getEncodings())))
+                        ? Redmi9PCMProfile.playbackRate(
                         telephonyTx.getSampleRates(), telephonyTx.getChannelCounts(), telephonyTx.getEncodings()) : SAMPLE_RATE;
                 boolean convertUplink = playbackRate == 48000;
                 int playbackChannels = convertUplink ? AudioFormat.CHANNEL_OUT_STEREO : CHANNEL_OUT;
@@ -695,16 +697,31 @@ public final class PhoneAudioBridge {
         if (Build.VERSION.SDK_INT >= 31) {
             Context ctx = resolveShellContext();
             if (ctx != null) {
-                AudioRecord.Builder builder = new AudioRecord.Builder()
-                    .setAudioSource(captureSource())
-                    .setAudioFormat(new AudioFormat.Builder()
-                        .setEncoding(ENCODING)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(CHANNEL_IN)
-                        .build())
-                    .setBufferSizeInBytes(bufferSize);
-                trySetBuilderContext(builder);
-                return builder.build();
+                int[] sources = new int[] { captureSource(), 4 }; // 3=VOICE_DOWNLINK, 4=VOICE_CALL
+                RuntimeException lastError = null;
+                for (int source : sources) {
+                    try {
+                        AudioRecord.Builder builder = new AudioRecord.Builder()
+                            .setAudioSource(source)
+                            .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(ENCODING)
+                                .setSampleRate(SAMPLE_RATE)
+                                .setChannelMask(CHANNEL_IN)
+                                .build())
+                            .setBufferSizeInBytes(bufferSize);
+                        trySetBuilderContext(builder);
+                        AudioRecord rec = builder.build();
+                        if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                            return rec;
+                        }
+                        rec.release();
+                    } catch (RuntimeException error) {
+                        lastError = error;
+                    }
+                }
+                if (lastError != null) {
+                    throw lastError;
+                }
             }
         }
         return new AudioRecord(captureSource(), SAMPLE_RATE, CHANNEL_IN, ENCODING, bufferSize);
