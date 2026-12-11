@@ -692,16 +692,22 @@ public final class PhoneAudioBridge {
     private static volatile Context cachedShellContext;
 
     private static AudioRecord createCaptureRecord(int bufferSize) {
-        AudioRecord.Builder builder = new AudioRecord.Builder()
-            .setAudioSource(captureSource())
-            .setAudioFormat(new AudioFormat.Builder()
-                .setEncoding(ENCODING)
-                .setSampleRate(SAMPLE_RATE)
-                .setChannelMask(CHANNEL_IN)
-                .build())
-            .setBufferSizeInBytes(bufferSize);
-        trySetBuilderContext(builder);
-        return builder.build();
+        if (Build.VERSION.SDK_INT >= 31) {
+            Context ctx = resolveShellContext();
+            if (ctx != null) {
+                AudioRecord.Builder builder = new AudioRecord.Builder()
+                    .setAudioSource(captureSource())
+                    .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(ENCODING)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(CHANNEL_IN)
+                        .build())
+                    .setBufferSizeInBytes(bufferSize);
+                trySetBuilderContext(builder);
+                return builder.build();
+            }
+        }
+        return new AudioRecord(captureSource(), SAMPLE_RATE, CHANNEL_IN, ENCODING, bufferSize);
     }
 
     private static void trySetBuilderContext(Object builder) {
