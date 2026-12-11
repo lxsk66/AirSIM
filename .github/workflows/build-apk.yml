@@ -21,9 +21,12 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          sudo mkdir -p /opt/homebrew/share
+          sudo ln -sfn "$ANDROID_HOME" /opt/homebrew/share/android-commandlinetools
 
       - name: Build Standalone APK
         env:
+          ANDROID_SDK: ${{ env.ANDROID_HOME }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
           chmod +x android/phone-audio-bridge/build.sh android-standalone/build.sh
